@@ -15,7 +15,123 @@ Or use the Vortex repo's installer (recommended):
 
 ## Releases
 
-### v3.0.4 (2026-11-26)
+### v3.0.4 (2026-11-26, updated 2026-11-28)
+
+**Update (2026-11-28).** The `v3.0.4` tag moved from the original release
+(`22005d5`) to this commit. The mesa-vortex and pocl bundles are rebuilt, and
+llvm-vortex's SPIR-V translator is rebuilt. Every other bundle is
+byte-identical to the original v3.0.4.
+
+- **pocl** (`ubuntu/focal`, `rhel/9`): `vortexgpgpu/pocl` `vortex_3.1` @
+  `6b98cc8d4f5c`. That is `vortex_3.1`'s `e6df1d510` plus the three
+  `vortex_3.x` commits `vortex_3.1` lacked, forward-ported with identical
+  patches: `49593dcdc` (atomic_cmpxchg under contention, float
+  `atomic_xchg`, `atom_*`), `7fac914a7` (barrier and fence lowering) and
+  `471f88096` (TEX descriptor written only when it changes). Its tree is
+  identical to `vortex_3.x` `471f88096` plus `e6df1d510`, so `vortex_3.1`
+  holds everything `vortex_3.x` has. The Vortex device
+  driver now writes the mip-0 width and height in texels to the TEX unit's DCR
+  `0x042` (`VX_DCR_TEX_DIM`), which is how Vortex has read that DCR since
+  `f2d4c7edc`. v3.0.3 and the original v3.0.4 wrote their log2
+  (`VX_DCR_TEX_LOGDIM`) instead. A 16x16 image was therefore sampled as a 4x4
+  texture, and `tests/opencl` `image_ff`, `image_ff_linear`, `image_ff_bgra`
+  and `image_hwsw` failed on SimX and rtlsim.
+  - `e6df1d510` is the only `vortex_3.1` commit since the branches split at
+    `5e06f2f44`. Without the three forward ports, `vortex_3.1`'s kernel
+    library lacks 47 symbols, among them the 44 `atom_*` functions and the
+    float `atomic_xchg`, so kernels that use them fail to build.
+    No other Vortex ABI that PoCL hardcodes (TEX DCRs, `vx_tex` encoding,
+    coordinate format) differs from Vortex `06c3635be`.
+  - Configuration is the same as the original v3.0.4: ICD-only, relative
+    `.icd`, SPIR-V, rv32 and rv64 kernel bitcode, `lib/`.
+  - Built against each OS's updated llvm-vortex (below; PoCL links the
+    translator library statically) and a Vortex `46012cc0f` SDK, identical to
+    `06c3635be`'s apart from the install prefix. `rhel/9` is
+    native EL9 (GCC 11.5). `ubuntu/focal` is built in `ubuntu:22.04` (GCC
+    11.4); until this update that slot held the 2026-11-18 build.
+  - File lists are unchanged: `rhel/9` has 57 entries including
+    `include/CL`, `ubuntu/focal` has 34.
+  - The kernel bitcode is byte-identical in the two bundles. Against the
+    original v3.0.4's, it differs only in inline-asm source-location metadata.
+  - Both need at most `GLIBC_2.34` / `GLIBCXX_3.4.29`, `ldd -r` reports
+    nothing undefined, and `libpocl` loads under `LD_BIND_NOW`.
+- **llvm-vortex** (`ubuntu/focal`, `rhel/9`): the original v3.0.4's
+  `a0df07abbec2` build, with only `llvm-spirv` and the translator library
+  rebuilt (`bin/llvm-spirv`, `lib/libLLVMSPIRVLib.a`, `include/LLVMSPIRVLib/*`).
+  - The translator is now SPIRV-LLVM-Translator `llvm_release_200` @
+    `df411ebb6635`, the one v3.0.3's `ubuntu/focal` bundle ships, instead of
+    branch head `33bd8b8a`.
+  - Why: clang's HIP-on-SPIR-V link, which chipStar's `hipcc` drives, runs
+    `llvm-spirv --spirv-max-version=1.1 --spirv-ext=+all`. Translators from
+    `2a0cfc1b` on (`SPV_KHR_float_controls2`, committed 2026-10-12) decorate
+    fast-math operations with that extension, which needs SPIR-V 1.2. Every
+    `tests/hip` build then failed in hipspv-link with exit 17 ("restricted
+    to at most 1.1 ... requires SPIR-V version 1.2"). This affected the
+    original v3.0.4 on both OSes, and v3.0.3's `rhel/9` bundle.
+  - Built as the original v3.0.4's was: Release, against each OS's installed
+    `a0df07abbec2`.
+  - The file list is unchanged (3961 entries). Everything outside those 5
+    files is byte-identical.
+
+- **mesa-vortex** (`ubuntu/focal`, `rhel/9`): built from Mesa commit
+  `d6393456d15`. **That commit is not yet published on `vortexgpgpu/mesa`.**
+  It is a fast-forward (83 commits) of `vortexgpgpu/mesa` `vortex_3.1`
+  `f14e52d6aaf`, which contains every `vortex_3.x` commit, up to
+  `fc5b07ad81d`; until it is pushed there, this bundle's source is not on
+  GitHub. It has the current
+  `vortexpipe` driver, `libvulkan_lvp.so` linked
+  with `-z nodelete`, and descriptor-mode TEX. The original v3.0.4 still
+  shipped the 2026-10-11 build, whose driver predates the Vortex runtime and
+  device interface of the current Vortex tree: on it the Vulkan SimX `rtquery`
+  test gets 522 of 4096 pixels wrong. That build's ICD is also not `nodelete`,
+  so with a loader older than `v1.4.333` (EL9 ships 1.4.328) an allocation
+  failure in `vkCreateInstance` unmaps the ICD under a live instance.
+  `ci/vk_loader_check.sh` now reports `nodelete=yes`.
+  Built with `ci/mesa_install.sh`'s options (`platforms=x11,wayland`,
+  `llvm=enabled`, `cpp_rtti=false`, `gallium-drivers=llvmpipe,vortexpipe`,
+  `vulkan-drivers=swrast`) against each OS's `a0df07abbec2` llvm-vortex.
+  `rhel/9` is now a native EL9 build (`almalinux:9`, GCC
+  11.5); until this update that slot held the focal binary. `ubuntu/focal` is
+  built in `ubuntu:22.04` (GCC 11.4). Both need at most `GLIBC_2.34` and
+  `GLIBCXX_3.4.29`, and resolve every import (`ldd -r`). The front-end
+  kernels `vortexpipe` embeds are compiled from Vortex `459df51e2`
+  (`sw/gfx`, `sw/common`, `sw/kernel` and its generated config headers) and
+  are byte-identical in the two bundles; rebuilt from Vortex `06c3635be`
+  they are byte-identical again. The
+  bundles have the original v3.0.4's file list (148 entries) and a relative ICD
+  `library_path`. Compared with the original v3.0.4, the ICD also links
+  `libzstd.so.1` (shader-cache compression). The `rhel/9` ICD no longer needs
+  `libunwind.so.8`; the `ubuntu/focal` one still does, as in the original
+  v3.0.4 (Vortex's `ci/install_dependencies.sh --vulkan` installs `libunwind8`).
+
+Checked on a `rhel/9` install of these bundles, with Vortex `06c3635be` and
+no `POCL_PATH` or `MESA_PATH` override:
+- `image_ff`, `image_ff_linear`, `image_ff_bgra` and `image_hwsw` pass on
+  SimX and rtlsim, x32 and x64. SimX and rtlsim retire the same instructions.
+  With the original v3.0.4's pocl, all four fail.
+- `vecadd`, `sgemm`, `image_copy`, `image_linear` and `hybridsort` (SimX x32)
+  pass with the same instruction and cycle counts as the original v3.0.4's
+  pocl.
+- `tests/hip` `hip-1` passes on SimX x32 and x64, and `hip-4` on xrtsim x32.
+  With the original v3.0.4's translator they fail in hipspv-link.
+- `ubuntu/focal` (`ubuntu:22.04`): `ldd -r` reports nothing undefined, and
+  `tests/hip` vecadd builds for x32.
+
+Checked again with the `vortex_3.1` pocl installed (`rhel/9`), with Vortex
+`46012cc0f` and no `POCL_PATH` or `MESA_PATH` override. Every count equals the
+`742664ac0615` build's (the same pocl tree, built earlier):
+- SimX x32: `image_ff` 8,456, `image_ff_linear` 8,712, `image_ff_bgra` 8,584,
+  `image_hwsw` 934,832, `vecadd` 448, `sgemm` 334,864 instructions; `tests/hip`
+  `hip-1` passes (its vecadd 1,511, sgemm 593,111); the Vulkan `triangle`
+  passes with 67,468 (`nodelete=yes`).
+- rtlsim x32: `image_ff` passes with 8,456 instructions.
+- `ubuntu/focal`, end to end in a CI-like `ubuntu:22.04` container (Vortex's
+  `ci/install_dependencies.sh --vulkan`, then `ci/toolchain_install.sh` from
+  this commit), SimX x32: `image_ff` 8,456, `vecadd` 448, `hip-1` (vecadd
+  1,511, sgemm 593,111) and the Vulkan `triangle` 67,468 pass, with the same
+  counts as on `rhel/9`.
+
+**Original release (2026-11-26, `22005d5`).**
 
 v3.0.3 (`d3d3390`) plus a fixed llvm-vortex, the bundles built with it
 (libc, libcrt, `rhel/9` pocl), fixed Foldsim and Beacon, and a new Vulkan
