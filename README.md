@@ -15,6 +15,36 @@ Or use the Vortex repo's installer (recommended):
 
 ## Releases
 
+### v3.0.5 (2026-12-01)
+
+v3.0.4 with the Foldsim, Beacon and SLASH bundles of the Foldsim sign-off. Every other bundle is byte-identical to
+v3.0.4 (`dcb1da8`); `circt` stays at `ab733d13d` (Beacon's gate baselines key on its version line, as in v3.0.4).
+
+- **Foldsim** (`ubuntu/focal`, `rhel/9`): `orcaslab/foldsim` `6505fb20e` on CIRCT `90c5fd313`, Beacon submodule
+  `f28fec7c9`. **Not yet published on `orcaslab/foldsim`.** Since v3.0.4's `5f4df13`: the virtual-memory kernel shell
+  (pools, groups, static ports), link engines, the kernel drain-then-reset (`foldsim_axi_drain`, `foldsim_afu_reset`,
+  its status registered at the sequencer by `foldsim_drain_rx`, the drain gates floorplanned beside the memory
+  endpoint), the registered memory-endpoint boundary, the control endpoint's start/busy fix, `foldsim --help` (a bare
+  `%` in one help string), the endpoint's shorter logic paths, the V80 image hooks (per-SLR pblocks,
+  `FOLDSIM_STOP_AFTER`, `escape_pblock.tcl`, `kernel_fanout.xdc`), per-read-port ultra RAM copies.
+  `foldsim-opt --version` prints `CIRCT 90c5fd313` and `foldsim 6505fb20e`.
+  - `rhel/9`: native EL9 (gcc-toolset-13, lld, static libstdc++). check-foldsim (Verilator 5.050): 346 tests, 345
+    passed, 1 unsupported, 0 failed; check-beacon 28/28.
+  - `ubuntu/focal`: built in `ubuntu:22.04` (GCC 11.4, Python 3.10) with Vortex's `ci/foldsim_install.sh`. check-foldsim
+    without Verilator: 152 passed, 194 unsupported, 0 failed. Needs at most `GLIBC_2.34`; no library missing on a clean
+    `ubuntu:22.04`.
+  - The file lists add the new flow hooks and kernel RTL (152 -> 180 entries); nothing is removed.
+- **Beacon** (`ubuntu/focal`, `rhel/9`): `orcaslab/beacon` `f28fec7c9` (**not yet published**): a block ROM's registered
+  read priced as block RAM (`beacon-block-roms`), and `beacon-validate-rom.test` requires numpy as `beacon validate`
+  does. check-beacon: 28/28 on `rhel/9`; 27 passed + 1 unsupported (no numpy) in `ubuntu:22.04`.
+- **SLASH** (`ubuntu/focal`): `orcaslab/slash` `7362fa0d` (**not yet published**), packaged as v3.0.3's: the
+  control-path firewall in front of every kernel, the RM drain contract (`drain=` in the link config, vrtd's
+  drain-then-reset before a design write over a live RM), vrtd keeping the clock at the last client's exit, and
+  libvrt's read-only open (no clock change). 344 entries (v3.0.4: 334).
+- **16-SM result**: the card-verified 16-SM image is the k16f image at 100 MHz (routed at 10.000 ns, WNS +0.024 ns,
+  0 routing errors): 31 of 32 V80 card runs EXACT, `demo` froze at the launch timeout. It **predates the release
+  kernel** (no drain-then-reset); a 16-SM image of the release kernel is a follow-up. See Foldsim's `docs/results.md`.
+
 ### v3.0.4 (2026-11-26, updated 2026-11-28)
 
 **Update (2026-11-28).** The `v3.0.4` tag moved from the original release
