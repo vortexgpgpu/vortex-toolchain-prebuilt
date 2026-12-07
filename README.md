@@ -15,18 +15,6 @@ Or use the Vortex repo's installer (recommended):
 
 ## Releases
 
-### v3.0.6 (2026-12-06)
-
-v3.0.5 with the PoCL bundles of the original v3.0.4 release (`22005d5`). Every other bundle is byte-identical to
-v3.0.5 (`2247aa3`).
-
-- **PoCL** (`ubuntu/focal`, `rhel/9`): `vortexgpgpu/pocl` `vortex_3.x` `471f88096`, built on llvm-vortex
-  `a0df07abbec2` (the llvm-vortex of v3.0.4 and v3.0.5). The v3.0.4 update (`dcb1da8`) shipped PoCL from `vortex_3.1`
-  `6b98cc8d4f5c`. That PoCL programs `VX_DCR_TEX_DIM` (0x042) with texel sizes, `(height << 16) | width`, while Vortex
-  master reads the register as log2 sizes. On it, OpenCL `image-ff` gets 1,019 pixels wrong (SimX, XLEN 32); with
-  these bundles `image-ff`, `image-ff-linear`, `image-ff-bgra` and `image-hwsw` pass. The `vortex_3.1` PoCL returns
-  together with the Vortex TEX unit that reads texel sizes.
-
 ### v3.0.5 (2026-12-01)
 
 v3.0.4 with the Foldsim, Beacon and SLASH bundles of the Foldsim sign-off. Every other bundle is byte-identical to
