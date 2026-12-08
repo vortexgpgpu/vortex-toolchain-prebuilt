@@ -15,6 +15,29 @@ Or use the Vortex repo's installer (recommended):
 
 ## Releases
 
+### v3.0.6 (2026-12-08)
+
+v3.0.5 with the Foldsim bundles of Foldsim's CPU backend, now in 50 MB parts (`foldsim.tar.bz2.parta*`, which Vortex's
+`ci/toolchain_install.sh` fetches until a 404, as `circt`). Every other bundle is byte-identical to v3.0.5 (`8502b9a`).
+
+- **Foldsim** (`ubuntu/focal`, `rhel/9`): `orcaslab/foldsim` `ee63782b9` on CIRCT `90c5fd313`: `orcaslab/foldsim`
+  `0c59d5d5` (main) with the CPU backend (`feature/cpu`), `foldsim-lift` installed from the flow's lift (`sets`,
+  `--max-generate-steps`) and the profile tools reading TOML on Python 3.10 (`tomllib`, else `tomli`). Published on
+  `orcaslab/foldsim` main. The CPU backend compiles a design's classes into a C++ simulator with the
+  kernel's host interface: `bin/foldsim_cpu.py`, the shell's `cpu` host (`share/foldsim/shell/cpu`), and in
+  `libexec/foldsim_cpu` the `circt-opt`, `arcilator`, `opt` and `llc` of the CIRCT Foldsim is built on (so the CIRCT
+  bundle stays v3.0.5's). `foldsim-opt --version` prints `CIRCT 90c5fd313` and `foldsim ee63782b9`.
+  - `ubuntu/focal`: built in `ubuntu:22.04` (GCC 11.4, Python 3.10) with Vortex's `ci/foldsim_install.sh`.
+  - `rhel/9`: built in `rockylinux:9` (GCC 11.5, Python 3.9) with the same script, on CIRCT `90c5fd313` built there
+    with `ci/circt_install.sh`.
+  - Both: check-foldsim without Verilator: 165 passed, 277 unsupported, 0 failed. Needs at most `GLIBC_2.34`; no
+    library missing on a clean `ubuntu:22.04` / `rockylinux:9`; every Python tool parses on 3.9 and 3.10 and
+    `foldsim_cpu.py --help` runs. 185 files.
+  - Vortex `foldsim` driver, `cpu` target, `h100` profile, 1 core, on the `ubuntu/focal` bundle: `sgemm_tcu` PASSED
+    (13,518 target cycles, 723 target cycles/s); `raycast` PASSED (1,014,308 target cycles, 672 target cycles/s) on
+    the bundle of Foldsim `93f5426a`, which differs from `ee63782b9` only in how `foldsim_cpu.py` writes an output
+    port's name (no backslash in an f-string expression, for Python < 3.12).
+
 ### v3.0.5 (2026-12-01)
 
 v3.0.4 with the Foldsim, Beacon and SLASH bundles of the Foldsim sign-off. Every other bundle is byte-identical to
