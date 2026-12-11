@@ -15,6 +15,30 @@ Or use the Vortex repo's installer (recommended):
 
 ## Releases
 
+### v3.0.8 (2026-12-11)
+
+v3.0.7 with a new Foldsim bundle that finds a design's classes itself. Only `foldsim` changes, on `ubuntu/focal`
+and `rhel/9`. Every other bundle is byte-identical to v3.0.7 (`27b2c83`), including `beacon` (`bf6d2b5`) and
+`circt` (`90c5fd313`). The Foldsim bundles stay in 50 MB parts (`foldsim.tar.bz2.parta*`).
+
+- **Foldsim** (`ubuntu/focal`, `rhel/9`): `orcaslab/foldsim` `04246e3c4` (branch `feature/auto-discovery`, on
+  `main` `08d5bf80`). `foldsim --discover` runs `foldsim-lift --discover` on the design and folds the classes and
+  lift units it finds, so a design needs no class or lift list. `foldsim_flow.py` binds the kernel's control
+  endpoint by port name when there is no manifest. A manifest still works, as an optional override. Vortex's
+  Foldsim flow needs this version from `TOOLCHAIN_REV=v3.0.8` on. Its `third_party/beacon` submodule stays at
+  `f28fec7`. `foldsim-opt --version` prints `CIRCT 90c5fd313` and `foldsim 04246e3c4`. The bundle has 186 files,
+  as in v3.0.7.
+- How it was built: from a clean clone of exactly that commit, with Vortex's `ci/foldsim_install.sh` and
+  `ci/toolchain_prebuilt.sh --foldsim`, against v3.0.7's CIRCT `90c5fd313` installation:
+  - `ubuntu/focal` in `ubuntu:22.04` (GCC 11.4, Python 3.10);
+  - `rhel/9` in `rockylinux:9` (GCC 11.5, Python 3.9).
+- Checks: packaging only. No lit suite ran for this refresh; Foldsim's suites ran on the branch.
+  - Both bundles list and extract.
+  - `foldsim-opt`, `beacon-opt` and `arcilator` need at most `GLIBC_2.34`, with no library missing on a clean
+    `ubuntu:22.04` and `rockylinux:9`.
+  - `foldsim --help` runs in both build images.
+  - `foldsim-lift --discover` and `foldsim --discover` run on a small design (with a Python that has pyslang).
+
 ### v3.0.7 (2026-12-10)
 
 v3.0.6 with new Beacon and Foldsim bundles for the KV260 and U55C targets. The changed bundles are `beacon` and
