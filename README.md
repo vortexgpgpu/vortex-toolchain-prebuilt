@@ -15,6 +15,38 @@ Or use the Vortex repo's installer (recommended):
 
 ## Releases
 
+### v3.0.7 (2026-12-10)
+
+v3.0.6 with new Beacon and Foldsim bundles for the KV260 and U55C targets. The changed bundles are `beacon` and
+`foldsim`, on `ubuntu/focal` and `rhel/9`. Every other bundle is byte-identical to v3.0.6 (`4188cf2`), including
+`circt` (`90c5fd313`). The Foldsim bundles stay in 50 MB parts (`foldsim.tar.bz2.parta*`).
+
+- **Beacon** (`ubuntu/focal`, `rhel/9`): `orcaslab/beacon` `bf6d2b5`, which fast-forwards `main` (`f28fec7`) and
+  adds `73a0257` and `1d94b5f`. It adds device profiles: `calibrations/devices.json`, `bin/beacon_devices.py`,
+  `beacon capacity --device <profile|part> [--shell]` (does the run fit the die or the shell's region) and
+  `beacon run --device`. It adds the KV260 (xck26) calibrations `calibrations/kv260_{timing,region,learned}.json`,
+  generic term fitting, and `beacon_db` fixes. `beacon-opt --version` prints `CIRCT 90c5fd313` and
+  `beacon bf6d2b5ac`. The bundle is v3.0.6's 11 files plus these 5: `beacon_devices.py`, `devices.json` and the
+  three `kv260_*.json` files.
+- **Foldsim** (`ubuntu/focal`, `rhel/9`): `orcaslab/foldsim` `08d5bf80`, which fast-forwards `main` (`ee63782b9`)
+  by one commit. It adds the U55C with an XRT host flow, `gen_platform --target-bytes`, the KV260 as a region
+  (`bin/foldsim_kv260.json`), the manifest's `[platform] axi_cache` / `axi_prot` keys (a kernel with AXI attributes),
+  and the SLL-check fix. Its `third_party/beacon` submodule stays at `f28fec7`. `foldsim-opt --version` prints
+  `CIRCT 90c5fd313` and `foldsim 08d5bf802`. The bundle is v3.0.6's 185 files plus `foldsim_kv260.json`.
+- How they were built: from clean clones of exactly those two commits. Vortex's `ci/beacon_install.sh`,
+  `ci/foldsim_install.sh` and `ci/toolchain_prebuilt.sh --beacon --foldsim` (Vortex `master` `37da6cac3`) ran
+  against v3.0.6's CIRCT `90c5fd313` installation:
+  - `ubuntu/focal` in `ubuntu:22.04` (GCC 11.4, Python 3.10);
+  - `rhel/9` in `rockylinux:9` (GCC 11.5, Python 3.9).
+- Checks: packaging only. No lit suite ran for this refresh.
+  - Every bundle lists and extracts.
+  - `foldsim-opt`, `beacon-opt` and `arcilator` need at most `GLIBC_2.34`, with no library missing on a clean
+    `ubuntu:22.04` or `rockylinux:9`.
+  - `beacon version`, `beacon capacity --help`, `beacon run --help` (`--device`) and `foldsim --help` run on
+    Python 3.10 and 3.9.
+  - `beacon version`'s driver line still reads `beacon unknown`, as in earlier releases: Beacon does not install
+    its `beacon_version.txt`. `beacon-opt` names the revision.
+
 ### v3.0.6 (2026-12-08)
 
 v3.0.5 with the Foldsim bundles of Foldsim's CPU backend, now in 50 MB parts (`foldsim.tar.bz2.parta*`, which Vortex's
