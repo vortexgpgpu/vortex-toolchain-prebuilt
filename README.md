@@ -15,6 +15,77 @@ Or use the Vortex repo's installer (recommended):
 
 ## Releases
 
+### v3.0.10 (2026-12-17)
+
+v3.0.9 with TFU fixes in llvm-vortex and pocl. The changed bundles are `llvm-vortex` and `pocl`, on `ubuntu/focal` and
+`rhel/9`. Every other bundle, `mesa-vortex` and `chipstar` included, is byte-identical to v3.0.9 (`db2e759`).
+llvm-vortex stays in 50 MB parts (`llvm-vortex.tar.bz2.parta*`). Vortex's `isa:tfu-fastmath` test checks the code the
+compiler emits for `sqrtf`, which changes here: move `TOOLCHAIN_REV` to `v3.0.10` together with the matching test.
+
+- **llvm-vortex** (`ubuntu/focal`, `rhel/9`): `vortexgpgpu/llvm` `vortex_3.x` @ `16fe15343965`, eight commits on
+  v3.0.9's `33b683372de4`, all in the RISC-V backend. `clang --version` prints
+  `16fe15343965bb2def799b315a85cf926f1899c2`.
+  - Under `xvortextfu`, `sqrtf` is always `fsqrt.s`. v3.0.9 used `x * rsqrt(x)` with `-mrecip=sqrt`, which is slower.
+    `1 / sqrtf(x)` still uses `vx_rsqrt.s`.
+  - Under `xvortextfu`, fast-math `expf` and `exp10f` of a large negative input return 0. v3.0.9 returned NaN for `x`
+    below about -2.36e38 (`expf`) and -1.02e38 (`exp10f`).
+  - `__builtin_readcyclecounter` reads `mcycle` on Vortex and now runs, at both XLENs. v3.0.9 compiled it to the `cycle`
+    CSR, which Vortex does not have, and the program aborted. `__builtin_readsteadycounter` is a compile-time error:
+    Vortex has no such clock.
+  - The cost model prices TFU sequences and the rounding functions by their real length, which can change what the
+    optimizer speculates or unrolls around them. The TFU instructions have a scheduling class, for `llvm-mca`.
+
+  `llvm-spirv` is v3.0.9's binary (SPIRV-LLVM-Translator `df411ebb6635`).
+- **pocl** (`ubuntu/focal`, `rhel/9`): `vortexgpgpu/pocl` `vortex_3.1` @ `7ce9eaadd59f`, four commits on v3.0.9's
+  `c3056c91ba18`.
+  - With `-cl-fast-relaxed-math` or `-cl-unsafe-math-optimizations` on a device with a TFU, scalar `tan`, `pow` and
+    `powr`, and the vector forms of every function that has a TFU version, run on it. v3.0.9 ran them in software.
+    Builds without these options, and devices without a TFU, do not change. SPIR-V programs do not get this.
+  - A SPIR-V program that calls a builtin on vectors, such as `sin(float4)`, links.
+  - A SPIR-V module with an unsupported extension, an unknown instruction set or a newer version fails in
+    `clBuildProgram` with the reason in the build log. v3.0.9 called `exit()` inside the application, which could hang a
+    HIP program.
+  - The kernel library has the driver's target triple, so `-Werror` builds of SPIR-V programs no longer fail on a
+    triple warning.
+  Configuration and file list as in v3.0.9.
+- **Not rebuilt:**
+  - `mesa-vortex` (`530f10e87d96`). Every installed LLVM header is the same except the revision stamp, no intrinsic ID
+    moves, and only `libLLVMRISCVCodeGen` exports other symbols, which are internal to it. The only device code compiled
+    when Mesa is built is its front-end kernel, one per XLEN, with `xvortex` but not `xvortextfu`. Compiled with each
+    OS's new clang, both images are byte-identical to the embedded ones; v3.0.9's clang reproduces them too. Shaders are
+    compiled at run time by the installed clang, so they get the new code generation. Mesa's shader cache does not
+    notice a new compiler at the same `TOOLDIR`: clear `~/.cache/vortexpipe` after an upgrade in place.
+  - `chipstar` (`1673eaad2fcb`). Its device libraries are SPIR-V and its host libraries x86-64, so no RISC-V code
+    generation is in it. Its four `lib/llvm` pass plugins load into this LLVM's `opt`. `libCHIP.so` still names
+    `33b683372de4` as the compiler that built it.
+  - `libc32`, `libc64`, `libcrt32`, `libcrt64`. They do not enable `xvortextfu`. The other changes only affect rounding
+    functions, which aborted the compiler that built these libraries (`a0df07abbec2`), and the cycle and steady
+    counters, which they do not read.
+- Known limits, all as in v3.0.9:
+  - `mesa-vortex`: a Vulkan draw on a device built with `VX_CFG_VM_ENABLE` page faults, as the driver creates its buffers
+    without write access (`vortexgpgpu/mesa#2`, fixed on `vortex_3.1` after this build).
+  - `pocl`: without relaxed math, single-precision `exp10` errs by up to 3.88 ULP where OpenCL C allows 3, and `sinpi`,
+    `cospi` and `tanpi` exceed their limits from `|x|` of about 0.83, 0.42 and 0.41, with an error that grows with `|x|`.
+    HIP's `exp10f`, `sinpif` and `cospif` call them.
+- How it was built: as v3.0.9, incrementally from its build trees; pocl against a Vortex `a506bf3aa` SDK built with each
+  OS's new llvm-vortex. `ubuntu/focal` uses Ubuntu 22.04 GCC 11.4.0, binutils 2.38 and glibc 2.35; `rhel/9` AlmaLinux 9
+  GCC 11.5.0, binutils 2.35.2 and glibc 2.34, each from a sysroot of its OS's packages.
+- Checks:
+  - Every bundle lists and extracts to its staged tree. File lists match v3.0.9 on both slots: 3961 entries in
+    `llvm-vortex`, 148 in `mesa-vortex`, 157 in `chipstar`, and 36 (`ubuntu/focal`) and 59 (`rhel/9`) in `pocl`.
+  - Every ELF has v3.0.9's `NEEDED` list and needs no newer `GLIBC`/`GLIBCXX` version than its v3.0.9 counterpart. The
+    ceilings are v3.0.9's: `GLIBC_2.35` / `GLIBCXX_3.4.30` (`ubuntu/focal`) and `GLIBC_2.35` / `GLIBCXX_3.4.29`
+    (`rhel/9`) in `llvm-vortex`, `GLIBC_2.34` / `GLIBCXX_3.4.29` in `pocl`. Every ELF loads with nothing undefined
+    through its OS's `ld.so`, except chipStar's four pass plugins, which take LLVM's symbols from `opt`.
+  - `llvm-objdump` decodes all seven TFU instructions.
+  - All four bundles, installed by Vortex's `ci/toolchain_install.sh` into an empty `TOOLDIR` on each OS slot, pass 31
+    cases on SimX at XLEN 32 and 64, with Vortex `021eed41a` (master `c6ee66cc5` plus the matching `isa:tfu-fastmath`
+    test): four `isa:tfu` cases, one OpenCL, one Vulkan and one HIP suite case, and OpenCL and HIP math programs on a
+    device with and without a TFU. New since v3.0.9: the cycle counter runs, and relaxed `tan`, `pow` and `float4`
+    `sin` run on the TFU, `pow` and `sin` within OpenCL's relaxed error limits and `tan`, which has none, within 2^-10.
+    On v3.0.9 both of these checks fail.
+  - Not run: RTL simulation. The `rhel/9` bundles ran on Ubuntu 24.04 with EL9's `libedit.so.0`, not on an EL9 host.
+
 ### v3.0.9 (2026-12-17)
 
 v3.0.8 with the Vortex TFU: llvm-vortex adds the TFU instructions as the RISC-V vendor extension `xvortextfu`, and
