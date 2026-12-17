@@ -15,6 +15,83 @@ Or use the Vortex repo's installer (recommended):
 
 ## Releases
 
+### v3.0.9 (2026-12-17)
+
+v3.0.8 with the Vortex TFU: llvm-vortex adds the TFU instructions as the RISC-V vendor extension `xvortextfu`, and
+pocl, Mesa and chipStar are rebuilt against it with TFU support. The changed bundles are `llvm-vortex`, `pocl`,
+`mesa-vortex` and `chipstar`, on `ubuntu/focal` and `rhel/9`. Every other bundle is byte-identical to v3.0.8
+(`e310857`). llvm-vortex stays in 50 MB parts (`llvm-vortex.tar.bz2.parta*`). Vortex needs this version from
+`TOOLCHAIN_REV=v3.0.9` on for its TFU fast-math kernels and their disassembly check: v3.0.8's clang ignores
+`xvortextfu` with a warning, and its `llvm-objdump` cannot decode the instructions.
+
+- **llvm-vortex** (`ubuntu/focal`, `rhel/9`): `vortexgpgpu/llvm` `vortex_3.x` @ `33b683372de4`, seven commits on
+  v3.0.4's `a0df07abbec2`. The first four add the seven TFU instructions (`vx_rcp.s`, `vx_rsqrt.s`, `vx_ex2.s`, `vx_lg2.s`,
+  `vx_sinpi.s`, `vx_cospi.s`, `vx_tanh.s`) to the assembler and `llvm-objdump` as `xvortextfu`, with their
+  intrinsics and clang builtins, lower `afn` f32 transcendentals to the TFU and use the TFU `rcp` and
+  `rsqrt` for divide and square-root estimates (`-mrecip`), all gated on `xvortextfu`, which Vortex
+  enables only for TFU kernels. The other three fix compiler aborts that v3.0.8 has too: every `floorf`, `ceilf`,
+  `truncf`, `rintf`, `roundf` and `roundevenf` (and their `double` forms on RV64), now 13 instructions without a
+  branch, and `__builtin_readcyclecounter` on RV32. That builtin compiles now but still does not run on Vortex, at
+  either XLEN: it reads the `cycle` CSR, and Vortex has only `mcycle`; use `vx_rdcycle()`. `clang --version` prints
+  `33b683372de44ad571b49bba353a5652aa0e9411`. The 7 new
+  RISC-V intrinsics renumber the later targets' intrinsic IDs, so pocl, Mesa and chipStar are rebuilt against it.
+  `llvm-spirv` is still SPIRV-LLVM-Translator `df411ebb6635`, rebuilt against this LLVM.
+- **pocl** (`ubuntu/focal`, `rhel/9`): `vortexgpgpu/pocl` `vortex_3.1` @ `c3056c91ba18`, eight commits on v3.0.8's
+  `6b98cc8d4f5c`. On a device with a TFU, f32 `native_*` and `half_*` transcendentals, and `exp*`, `log*`, `sin`,
+  `cos` and `tanh` in fast-math code, run on it. Fast-math divides and the `rsqrt` functions do too where the device
+  reports that its TFU keeps pace with the FPU. `sqrt`, default divides and correctly-rounded builds stay on the FPU.
+  The TFU variant of the kernel library is in two new files, `share/pocl/kernel-riscv{32,64}-tfu.bc`; the driver
+  needs them on a TFU device. Without a TFU the program binaries do not change. `CL_DEVICE_SINGLE_FP_CONFIG` now
+  describes the device's FPU, not the build host's, and `native_*` calls from SPIR-V link. The last five commits fix
+  programs that did not build with v3.0.8 either: `half_*` on a device without a TFU; `erf`, `modf`, `remquo`,
+  `tgamma` and 13 more `libm` builtins, `lgamma_r` and `double` `nextafter`; and, from SPIR-V (HIP), `fma`,
+  builtins with an out-pointer such as `sincos`, and indexed `__local` arguments.
+  Configuration as in v3.0.4: ICD-only, relative `.icd`, SPIR-V, rv32 and rv64 kernel bitcode, `lib/`.
+- **mesa-vortex** (`ubuntu/focal`, `rhel/9`): `vortexgpgpu/mesa` `vortex_3.1` @ `530f10e87d96`, one commit on
+  v3.0.4's `d6393456d15`, which is now published there too. On a device whose capability bits report a TFU,
+  `vortexpipe` takes `exp2`, `log2`, `pow`, `sin` and `cos` from it, and 32-bit divide, reciprocal and
+  `inversesqrt` where the device reports that its TFU keeps pace with the FPU (`VX_ISA_TFU_RCP_FAST`,
+  `VX_ISA_TFU_RSQRT_FAST`). Exact (`NoContraction`) and 64-bit operations and `sqrt` stay on the FPU. Without a TFU
+  the shader binaries do not change. The front-end kernels `vortexpipe` embeds are compiled from Vortex
+  `a506bf3aa`. `ci/mesa_install.sh`'s options, relative ICD `library_path`, `libvulkan_lvp.so` linked with
+  `-z nodelete`.
+- **chipstar** (`ubuntu/focal`, `rhel/9`): `vortexgpgpu/chipStar` `vortex_3.x` @ `1673eaad2fcb`, two commits on
+  v3.0.8's `3929f054ecc1`. `hipcc` passes `-ffast-math` and `--use_fast_math` to the device compile, where they
+  turn float math functions into OpenCL `native_*` and let a divide use a reciprocal. Configured with
+  `CHIP_NATIVE_FAST_INTRINSICS=ON`, CUDA's fast intrinsics (`__expf`, `__fdividef`, ...) use `native_*` in every
+  build. Intrinsics with a stated rounding (`__fdiv_rn`, `__fsqrt_rn`, ...) stay exact under either option.
+  Built as `ci/chipstar_install.sh` does (`CHIP_TARGET_POINTER_WIDTHS="32;64"`, no tests or docs) with this
+  llvm-vortex's clang; its four `lib/llvm` pass plugins load into this LLVM's `opt`.
+- **Not rebuilt:** `libc32`, `libc64`, `libcrt32`, `libcrt64`. The new LLVM changes the code only under
+  `xvortextfu`, which they do not enable, and where v3.0.8's aborts. With v3.0.8's LLVM and `b2e45a7f3b55`, all 101 test kernels of Vortex
+  `c7f5340f8` per XLEN are byte-identical, and `libvortex.a` differs only in `.comment`.
+- How it was built: pocl, Mesa and chipStar against a Vortex `a506bf3aa` SDK, and each OS's llvm-vortex above.
+  Neither slot could use a container on the build host, so each one is built with its OS's toolchain from a
+  sysroot of that OS's packages:
+  - `ubuntu/focal`: Ubuntu 22.04 GCC 11.4.0 (`11.4.0-1ubuntu1~22.04.5`), binutils 2.38, glibc 2.35;
+  - `rhel/9`: AlmaLinux 9 GCC 11.5.0 (`11.5.0-17.el9_9.alma.1`), binutils 2.35.2, glibc 2.34.
+  chipStar is compiled by clang against the same sysroots. The baked install prefixes are v3.0.8's.
+- Checks:
+  - Every bundle lists and extracts to its staged tree. Except for pocl's two new files, file lists match v3.0.8:
+    `llvm-vortex` 3961 entries on both, `pocl` 36 (`ubuntu/focal`) and 59 (`rhel/9`), `mesa-vortex` 148 and
+    `chipstar` 157 on both. `pocl` adds `kernel-riscv32-tfu.bc` and `kernel-riscv64-tfu.bc`, its libraries for TFU
+    devices.
+  - Every ELF has v3.0.8's `NEEDED` list and needs no newer `GLIBC`/`GLIBCXX` version than its v3.0.8
+    counterpart: at most `GLIBC_2.34` / `GLIBCXX_3.4.29`, except the `GLIBC_2.35`/`GLIBCXX_3.4.30` symbols that
+    v3.0.8's `libLLVMSupport` and `libLLVMExegesis` already need. Every ELF loads with nothing undefined through
+    its OS's `ld.so` (`LD_BIND_NOW`, sysroot and bundle libraries only), except chipStar's four pass plugins, which
+    take LLVM's symbols from `opt`, as in v3.0.8.
+  - clang accepts `-march=rv32imaf_xvortextfu` and `rv64imafd_xvortextfu`; `llvm-objdump` decodes all seven
+    TFU instructions, and a Vortex TFU kernel compiles, links and disassembles with its TFU instructions named.
+  - llvm-vortex installed by Vortex's `ci/toolchain_install.sh` into an empty `TOOLDIR` (`ubuntu/focal`, at `b2e45a7f3b55`,
+    before the three fixes): the `isa:tfu` cases pass for XLEN 32 and 64 on SimX, rtlsim and xrtsim, and the TFU cycle-parity cases for
+    XLEN 32 (the only XLEN they run at).
+  - All four bundles, installed the same way on each OS slot, pass 29 cases on SimX with Vortex `a506bf3aa` (the
+    `isa:tfu` cases with the TFU branch `850be5097`), at XLEN 32 and 64: four `isa:tfu` cases, one OpenCL, one Vulkan and one HIP
+    suite case, and OpenCL and HIP math programs on a device with and without a TFU (rounding, `fract`, `half_*`,
+    `fmaf`, `sincosf`). On a TFU device the OpenCL, HIP and Vulkan (XLEN 32) programs contain TFU instructions; on one without, none
+    do. The `rhel/9` bundles ran on Ubuntu 24.04 with EL9's `libedit.so.0`, not on an EL9 host.
+
 ### v3.0.8 (2026-12-11)
 
 v3.0.7 with a new Foldsim bundle that finds a design's classes itself. Only `foldsim` changes, on `ubuntu/focal`
