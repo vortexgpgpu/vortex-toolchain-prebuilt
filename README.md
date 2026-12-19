@@ -15,6 +15,43 @@ Or use the Vortex repo's installer (recommended):
 
 ## Releases
 
+### v3.0.12 (2026-12-18)
+
+This is v3.0.11 with a new Foldsim bundle whose shell (version 8) accepts AXI4 INCR bursts on the target memory port.
+Only `foldsim` changes, on `ubuntu/focal` and `rhel/9`. Every other bundle is byte-identical to v3.0.11 (`92faa98`).
+Each Foldsim bundle is still a single 11 MB part.
+
+- **Foldsim** (`ubuntu/focal`, `rhel/9`): `orcaslab/foldsim` `533d31bcb`, the merge of orcaslab/foldsim#6 into
+  `feature/auto-discovery`. The same change is on `main` through orcaslab/foldsim#7. `foldsim-opt --version` prints
+  `CIRCT 90c5fd313` and `foldsim 533d31bcb`.
+  - The shell is version 8 (`FOLDSIM_VERSION` 8). With SPEC 0, the default, the memory endpoint (`foldsim_mem`) takes
+    AXI4 INCR bursts of AxLEN 0..255:
+    - Each beat is one DRAM access of its line through the unchanged per-beat bank model. A burst therefore costs the
+      same as its beats issued back to back, one per target cycle.
+    - Single-beat traffic is cycle-identical to v3.0.11, in both target and host cycles.
+    - One B is returned per burst, after its last beat is written.
+    - R returns each ID's beats in request order, with RLAST on the last beat.
+    - A burst that crosses 4 KiB, or a WLAST that does not match the burst length, sets `MEM_ERR`, and none of the
+      transaction reaches HBM.
+    - SPEC 1/2 stay single-beat: a burst there is an error, as in v3.0.11.
+  - A Vortex tree built against v3.0.12 compiles its runtime with the version 8 header, so its version check passes.
+    A tree that issues only single-beat requests runs unchanged.
+  - The bundle has the same 184 files as v3.0.11. Eight differ: `foldsim-opt` (revision), and `foldsim_mem.sv`,
+    `foldsim_regs.vh`, `foldsim_regs.h`, `dram_bank_model.h` and the `foldsim_mem` unit test, counting their copies
+    in `bin/rtl/kernel/` and `share/foldsim/shell/`.
+- How it was built: the same way as v3.0.11. Each bundle came from a clean clone of exactly that commit, built against
+  its OS's CIRCT `90c5fd313` build tree, and was packed by `ci/toolchain_prebuilt.sh --foldsim` without `libexec/`:
+  - `ubuntu/focal` in `ubuntu:22.04` (GCC 11.4);
+  - `rhel/9` on RHEL 9.8 with gcc-toolset-13 (GCC 13.3).
+- Checks:
+  - Both bundles list and extract, and their file lists are identical to v3.0.11's.
+  - `foldsim-opt` needs at most `GLIBC_2.34`.
+  - `check-foldsim` (lit) on `rhel/9`: 374 passed, 74 unsupported, 0 failed. On `ubuntu/focal`: 372 passed, 74
+    unsupported, 2 failed; both failures (`Driver/profile-stacks-dwarf*.test`) are the builder image lacking `llvm-nm`.
+  - `check-foldsim-shell` passes on both, including the burst cases of the `foldsim_mem` unit test.
+  - Vortex `Vortex_gpu` on Foldsim (`rhel/9`): vecadd and sgemm pass; parity against rtlsim on the matched topology is
+    0.48% (demo) and 0.02% (sgemm) in cycles, instruction counts equal.
+
 ### v3.0.11 (2026-12-18)
 
 v3.0.10 with a new Foldsim bundle: shell version 7, and no CPU backend. Only `foldsim` changes, on `ubuntu/focal` and
