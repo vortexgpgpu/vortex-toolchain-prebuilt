@@ -15,6 +15,39 @@ Or use the Vortex repo's installer (recommended):
 
 ## Releases
 
+### v3.0.11 (2026-12-18)
+
+v3.0.10 with a new Foldsim bundle: shell version 7, and no CPU backend. Only `foldsim` changes, on `ubuntu/focal` and
+`rhel/9`. Every other bundle is byte-identical to v3.0.10 (`c51d6b5`), including `circt` (`90c5fd313`) and `beacon`.
+Each Foldsim bundle is now a single 11 MB part (`foldsim.tar.bz2.partaa`). The 50 MB parts `partab` and `partac` are
+gone.
+
+- **Foldsim** (`ubuntu/focal`, `rhel/9`): `orcaslab/foldsim` `39017b838`, which merges orcaslab/foldsim#4 into
+  `feature/auto-discovery`, the branch of v3.0.8 to v3.0.10. Its `third_party/beacon` submodule stays at `f28fec7`.
+  `foldsim-opt --version` prints `CIRCT 90c5fd313` and `foldsim 39017b838`.
+  - The shell is version 7 (`FOLDSIM_VERSION` 7). It can host a whole device, not only a bare kernel:
+    - `s_axi_ctrl`, a target-control endpoint (`foldsim_tctl`), serves the shell's TGT register window
+      (0x8000-0xFFFF) as AXI4-Lite transactions on the target.
+    - `m_axi_host`, a host-memory endpoint (`foldsim_hmem`), answers the target's host master from host memory.
+    - `foldsim_flow.py` binds these ports by name and emits `FOLDSIM_HOST_PORT`. `gen_platform.py xrt-link`
+      takes `--host`.
+    - A bare kernel, as in v3.0.10, still binds as before.
+  - Also in: `a543bbd`, a FAME5 fix for a region write term left dangling when its enable register is converted.
+  - The CPU backend is not packaged, as Vortex removed Foldsim-CPU (`TARGET=cpu`): `libexec/foldsim_cpu/`
+    (`circt-opt`, `arcilator`, `opt`, `llc`), `bin/foldsim_cpu.py` and `share/foldsim/shell/cpu/`. A Vortex tree
+    that still has the cpu target cannot run it on this release. `hw` and `avedsim` are unaffected.
+  - The bundle has 184 files: v3.0.10's 186, less the 6 of the CPU backend, plus the 4 files of the two new endpoints
+    (`foldsim_tctl.sv` and `foldsim_hmem.sv`, each in `bin/rtl/kernel/` and `share/foldsim/shell/rtl/`).
+- How it was built: from a clean clone of exactly that commit, with `ci/foldsim_install.sh`'s configuration (Release,
+  libstdc++ static, lld). Each OS was built against its own CIRCT `90c5fd313` build tree, the one v3.0.8 to v3.0.10
+  used. The bundles were packed by `ci/toolchain_prebuilt.sh --foldsim` without `libexec/`:
+  - `ubuntu/focal` in `ubuntu:22.04` (GCC 11.4);
+  - `rhel/9` on RHEL 9.8 with gcc-toolset-13 (GCC 13.3).
+- Checks:
+  - Both bundles list and extract. Their file lists differ from v3.0.10 only as described above.
+  - `foldsim-opt` and `beacon-opt` need at most `GLIBC_2.34`. On `rhel/9` they also need `liblzma.so.5`, which
+    comes from `xz-libs`, part of every EL9 base install.
+
 ### v3.0.10 (2026-12-17)
 
 v3.0.9 with TFU fixes in llvm-vortex and pocl. The changed bundles are `llvm-vortex` and `pocl`, on `ubuntu/focal` and
