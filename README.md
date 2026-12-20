@@ -15,7 +15,7 @@ Or use the Vortex repo's installer (recommended):
 
 ## Releases
 
-### v3.0.13 (2026-12-19)
+### v3.0.13 (2026-12-20)
 
 v3.0.12 with new CIRCT and Foldsim bundles: the Foldsim bundle carries fsim, the CPU RTL simulation engine of Vortex
 `SIM_TOOL=fsim`, with the tools it compiles each class with (`libexec/foldsim_cpu`), and both are built on the same
@@ -23,15 +23,25 @@ CIRCT. Only `circt` and `foldsim` change, on `ubuntu/focal` and `rhel/9`. Every 
 v3.0.12 (`8141c1a`). The Foldsim bundle is three parts again (50 + 50 + 22 MB on `ubuntu/focal`, 50 + 50 + 18 MB on
 `rhel/9`); the CIRCT bundle stays one part (48 MB, 45 MB).
 
-- **CIRCT** (`ubuntu/focal`, `rhel/9`): `orcaslab/circt` `feature/fsim-ci` `1dd845a2b` (`main` `a1a895f7e` plus the
+- **CIRCT** (`ubuntu/focal`, `rhel/9`): `orcaslab/circt` `feature/fsim-ci` `2e9d2577b` (`main` `a1a895f7e` plus the
   arcilator passes and fixes the CPU backend needs), on LLVM `a2ff16f7` plus two backend fixes (`423810778`).
-  `circt-verilog --version` prints `CIRCT 1dd845a2b`. Same three files as before: `circt-verilog`, `circt-opt`,
+  `circt-verilog --version` prints `CIRCT 2e9d2577b`. Same three files as before: `circt-verilog`, `circt-opt`,
   `firtool`.
-- **Foldsim** (`ubuntu/focal`, `rhel/9`): `orcaslab/foldsim` `feature/fsim-ci` `5b7a6f24` (`main` `d335106e` plus the
-  CPU backend, fsim and its class cache). `foldsim-opt --version` prints `CIRCT 1dd845a2b` and `foldsim 5b7a6f248`.
-  - 198 files: the 184 of v3.0.12 plus `bin/fsim`, `bin/fsim_ports.py`, `bin/foldsim_cpu*.py` (4),
+  - New since the first v3.0.13 build (`1dd845a2b`): `circt-verilog -E --line-directives` keeps every token on its
+    source line and emits `` `line `` directives, so diagnostics and debug locations of a preprocessed copy name the
+    original file and line. fsim preprocesses with it.
+- **Foldsim** (`ubuntu/focal`, `rhel/9`): `orcaslab/foldsim` `feature/fsim-ci` `d924708d` (`main` `d335106e` plus the
+  CPU backend, fsim and its class cache). `foldsim-opt --version` prints `CIRCT 2e9d2577b` and `foldsim d924708d0`.
+  - 199 files: the 184 of v3.0.12 plus `bin/fsim`, `bin/fsim_ports.py`, `bin/foldsim_cpu*.py` (4),
     `bin/foldsim_discover.py`, `libexec/foldsim_cpu/{arcilator,circt-opt,opt,llc}`,
-    `share/foldsim/shell/cpu/foldsim_cpu_host.cpp` and `share/fsim/{include/fsim_model.h,src/fsim_runtime.cpp}`.
+    `share/foldsim/shell/cpu/foldsim_cpu_host.cpp` and
+    `share/fsim/{include/fsim_model.h,include/fsim_checks.h,src/fsim_runtime.cpp}`.
+  - New since the first v3.0.13 build (`5b7a6f24`): fsim evaluates the `$display`/`$write`, `$info`/`$warning`/
+    `$error`/`$fatal` and immediate `assert`/`assume` of clocked procedures every cycle, and those of initial
+    procedures that constants decide (parameter checks) at the first evaluation. A failed assertion or `$error`
+    prints the message with the source file and line, stops the simulation and exits with status 1, as Verilator
+    with `--assert` does. `fsim --no-checks` (or `FSIM_CHECKS=0`) leaves them out. The batched CPU backend accepts the
+    resulting clocked DPI calls.
   - fsim takes `circt-verilog` from the CIRCT bundle (`$TOOLDIR/circt/bin`, `CIRCT_BIN`). Its class cache is
     `FOLDSIM_CPU_CACHE=<dir>`; `FOLDSIM_CPU_MARCH` fixes the target CPU so a cache can be shared across runners.
 - How it was built: each OS in its own container from clones of exactly these commits, CIRCT and LLVM in one tree
@@ -45,10 +55,15 @@ v3.0.12 (`8141c1a`). The Foldsim bundle is three parts again (50 + 50 + 22 MB on
   - Clean `ubuntu:22.04` and `rockylinux:9`: Vortex `ci/toolchain_install.sh --circt --foldsim` installs them;
     `fsim --help`, `foldsim --help`, `foldsim-opt --version` and `circt-verilog --version` run; `fsim build` of a
     small SystemVerilog design, linked with the system `g++`, gives the expected memory contents.
-  - `check-circt` 1509 passed, 7 expectedly failed, 0 failed; `check-foldsim` 414 passed, 71 unsupported, 0 failed
-    (host builds; the commits after the tested ones change only CIRCT build dependencies and Foldsim's README).
-  - Vortex rtlsim with `SIM_TOOL=fsim` from these bundles (`ubuntu/focal`, default configuration): sgemm passes with
-    instrs=334864 and cycles=550619, the same as Verilator on the same tree.
+  - `check-foldsim` 418 passed, 71 unsupported, 0 failed at `d924708d`. For CIRCT, `check-circt` 1509 passed,
+    7 expectedly failed, 0 failed at `1dd845a2b`; `2e9d2577b` changes only `circt-verilog`'s preprocessor output,
+    and its `circt-verilog` and `ImportVerilog` tests pass (77 passed, 1 expectedly failed). Host builds.
+  - Vortex rtlsim with `SIM_TOOL=fsim` from these bundles (`ubuntu/focal`):
+    - sgemm (default configuration) passes with instrs=334864 and cycles=550619, the same as Verilator on the
+      same tree;
+    - CI's `config1` `dogfood-2` case passes at XLEN 64;
+    - the negative control `ctl_tex_desc_csr-late-latch` fails, as it must, by the RTL's assertion at the same
+      cycle as Verilator (`[2197] %Error: VX_tex_desc.sv:595: Assertion failed ...`).
 
 ### v3.0.12 (2026-12-18)
 
