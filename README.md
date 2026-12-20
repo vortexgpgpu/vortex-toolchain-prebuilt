@@ -15,6 +15,41 @@ Or use the Vortex repo's installer (recommended):
 
 ## Releases
 
+### v3.0.13 (2026-12-19)
+
+v3.0.12 with new CIRCT and Foldsim bundles: the Foldsim bundle carries fsim, the CPU RTL simulation engine of Vortex
+`SIM_TOOL=fsim`, with the tools it compiles each class with (`libexec/foldsim_cpu`), and both are built on the same
+CIRCT. Only `circt` and `foldsim` change, on `ubuntu/focal` and `rhel/9`. Every other bundle is byte-identical to
+v3.0.12 (`8141c1a`). The Foldsim bundle is three parts again (50 + 50 + 22 MB on `ubuntu/focal`, 50 + 50 + 18 MB on
+`rhel/9`); the CIRCT bundle stays one part (48 MB, 45 MB).
+
+- **CIRCT** (`ubuntu/focal`, `rhel/9`): `orcaslab/circt` `feature/fsim-ci` `1dd845a2b` (`main` `a1a895f7e` plus the
+  arcilator passes and fixes the CPU backend needs), on LLVM `a2ff16f7` plus two backend fixes (`423810778`).
+  `circt-verilog --version` prints `CIRCT 1dd845a2b`. Same three files as before: `circt-verilog`, `circt-opt`,
+  `firtool`.
+- **Foldsim** (`ubuntu/focal`, `rhel/9`): `orcaslab/foldsim` `feature/fsim-ci` `5b7a6f24` (`main` `d335106e` plus the
+  CPU backend, fsim and its class cache). `foldsim-opt --version` prints `CIRCT 1dd845a2b` and `foldsim 5b7a6f248`.
+  - 198 files: the 184 of v3.0.12 plus `bin/fsim`, `bin/fsim_ports.py`, `bin/foldsim_cpu*.py` (4),
+    `bin/foldsim_discover.py`, `libexec/foldsim_cpu/{arcilator,circt-opt,opt,llc}`,
+    `share/foldsim/shell/cpu/foldsim_cpu_host.cpp` and `share/fsim/{include/fsim_model.h,src/fsim_runtime.cpp}`.
+  - fsim takes `circt-verilog` from the CIRCT bundle (`$TOOLDIR/circt/bin`, `CIRCT_BIN`). Its class cache is
+    `FOLDSIM_CPU_CACHE=<dir>`; `FOLDSIM_CPU_MARCH` fixes the target CPU so a cache can be shared across runners.
+- How it was built: each OS in its own container from clones of exactly these commits, CIRCT and LLVM in one tree
+  with `ci/circt_install.sh`'s configuration, Foldsim with `ci/foldsim_install.sh`, packed by
+  `ci/toolchain_prebuilt.sh --circt --foldsim`:
+  - `ubuntu/focal` in `ubuntu:22.04` (GCC 11.4);
+  - `rhel/9` in `rockylinux:9` (GCC 11.5).
+- Checks:
+  - Both bundles list and extract; every ELF needs at most `GLIBC_2.35` (`ubuntu/focal`) and `GLIBC_2.34` (`rhel/9`),
+    with libstdc++ linked statically.
+  - Clean `ubuntu:22.04` and `rockylinux:9`: Vortex `ci/toolchain_install.sh --circt --foldsim` installs them;
+    `fsim --help`, `foldsim --help`, `foldsim-opt --version` and `circt-verilog --version` run; `fsim build` of a
+    small SystemVerilog design, linked with the system `g++`, gives the expected memory contents.
+  - `check-circt` 1509 passed, 7 expectedly failed, 0 failed; `check-foldsim` 414 passed, 71 unsupported, 0 failed
+    (host builds; the commits after the tested ones change only CIRCT build dependencies and Foldsim's README).
+  - Vortex rtlsim with `SIM_TOOL=fsim` from these bundles (`ubuntu/focal`, default configuration): sgemm passes with
+    instrs=334864 and cycles=550619, the same as Verilator on the same tree.
+
 ### v3.0.12 (2026-12-18)
 
 This is v3.0.11 with a new Foldsim bundle whose shell (version 8) accepts AXI4 INCR bursts on the target memory port.
