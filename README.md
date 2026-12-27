@@ -15,6 +15,116 @@ Or use the Vortex repo's installer (recommended):
 
 ## Releases
 
+### v3.0.14 (2026-12-27)
+
+v3.0.13 with the Vortex register windows: kernels are compiled for the device's register count (64, 128 or 256
+registers per thread, `VX_CFG_NUM_RV_REGS`) with the integer register file holding the floating-point values too
+(Zfinx on RV32, Zdinx on RV64). The changed bundles are `llvm-vortex`, `pocl`, `chipstar` and `mesa-vortex` on
+`ubuntu/focal` and `rhel/9`, and the OS-independent `libc32`, `libc64`, `libcrt32` and `libcrt64`. Every other bundle
+is byte-identical to v3.0.13 (`71ef312`). Vortex needs this version from `TOOLCHAIN_REV=v3.0.14` on: its kernels are
+built `rv32ima_zfinx`/`ilp32` and `rv64ima_zdinx`/`lp64` with `-mllvm -riscv-vortex-max-regs=<count>`, which v3.0.13's
+compiler does not have, and its libraries use the hard-float ABI that these kernels no longer link with. The other
+way round, these libraries do not link with kernels built by an older Vortex. llvm-vortex stays in three 50 MB parts
+(`llvm-vortex.tar.bz2.parta{a,b,c}`).
+
+- **llvm-vortex** (`ubuntu/focal`, `rhel/9`): `vortexgpgpu/llvm` `vortex_3.x` @ `87897fed96fb`, the merge of
+  vortexgpgpu/llvm#13, 100 commits (merges included) on v3.0.10's `16fe15343965` through PRs #7 to #13 (#11 is
+  `feature/256-registers`). `clang --version` prints `87897fed96fb678d7f4b6e24fb3114031e848a91`.
+  - `-mllvm -riscv-vortex-max-regs=N` (64, 128 or 256 on Vortex) allocates up to N integer registers per thread
+    through the Vortex register windows (`vx_rwin`, `vx_rpfx`). Each object records its count in a `.note.vortex`
+    note (`.vortex_max_regs N` in `-S` output). lld merges the notes into one: "built for" is the largest input count;
+    "named" is counted from the window writes of the linked code itself, so it accounts for relocations and leaves
+    out code removed by `--gc-sections` or ICF. The Vortex loader sizes a kernel's registers from it and refuses a
+    kernel that names more registers than the device has.
+  - The tensor core (`+xvortextcu`) and the wide and matrix loads and stores (`+xvortexldstwide`) work on register
+    groups, which are allocated in the windows like any other value.
+  - Fixes since v3.0.10:
+    - a cascaded floating-point `select` no longer crashes `llc` under Zfinx/Zdinx (#8);
+    - interprocedural register allocation keeps the full clobber mask on calls to a `returns_twice` function such as
+      `setjmp` (#9);
+    - `__builtin_bit_cast` of a vector element reads that element, not element 0 (#10).
+  - `vx_tex` is an intrinsic with the TEX unit's latency, so the scheduler fills its shadow (#7).
+  - Loop-carried values are scheduled by their next-iteration reader (#12). In a single-block loop, a value read by
+    the next iteration no longer counts as read right after the loop body. Without this, an accumulator's FMA sat right
+    behind its loads and HIP and OpenCL kernels lost 10-17 % cycles once more than 32 registers were allowed.
+    `-mllvm -riscv-vortex-sched-loop-carried-latency=false` turns it off.
+  - Register-window code costs no more than 32-register code where the hardware allows it (#13):
+    - direct calls are relaxed to `jal` (calls run at window 0);
+    - accesses to a thread-local are relaxed when no `vx_rpfx` names their `lui`/`add` and the base register is in
+      `x0`-`x31`;
+    - window writes are placed for fetch-word parity over the whole layout, so a loop header no longer pays an
+      unfused write on every iteration;
+    - 8-register `vx_ldm`/`vx_stm` fragments may sit at any even base in their window, so a fragment loaded for
+      `vx_wmma` coalesces with its A operand instead of costing eight moves.
+
+  `llvm-spirv` is SPIRV-LLVM-Translator `df411ebb6635` (headers `b8a3296`), rebuilt against this LLVM.
+- **libc32, libc64** (OS-independent): musl v1.2.5, built `rv32ima_zfinx`/`ilp32` and `rv64ima_zdinx`/`lp64` by this
+  clang with `+xvortex` and `+zicond`. They stay in `x0`-`x31` (no `-riscv-vortex-max-regs`), so one build serves
+  every register count. Same 245 entries as v3.0.13.
+- **libcrt32, libcrt64** (OS-independent): compiler-rt builtins and crt of this LLVM, same targets and ABIs.
+- **pocl** (`ubuntu/focal`, `rhel/9`): `vortexgpgpu/pocl` `vortex-v3013-zfinx-max-regs` @ `5e1edf49d`: v3.0.13's
+  pocl `7ce9eaadd59f` plus one commit, `026544de8` cherry-picked ("vortex: Zfinx ABI and the device's register
+  count"). It is required because the device has no `f` registers: the driver must compile kernels and its kernel
+  library `rv32ima_zfinx`/`ilp32` and `rv64ima_zdinx`/`lp64`, since an F-ABI kernel (`flw`/`fsw`/`fmv`, `f`-register
+  operands) is wrong on the device. It also passes the device's register count (`-riscv-vortex-max-regs`) ahead of
+  the user's flags, and puts the count in the kernel cache key, so a device with another count never reuses a
+  binary. Nothing else changes from v3.0.13. ICD-only, relative `.icd`, SPIR-V, rv32 and rv64 kernel bitcode.
+- **mesa-vortex** (`ubuntu/focal`, `rhel/9`): `vortexgpgpu/mesa` `vortexpipe-v3013-zfinx-only` @ `d43e187`: v3.0.13's
+  `530f10e87d96` plus two commits, both required by Zfinx:
+  - `137ab99` (`f267927` cherry-picked without the Zfhmin change before it). `vortexpipe` compiles shaders, its image
+    helpers and the embedded graphics front end `rv32ima_zfinx`/`ilp32` and `rv64ima_zdinx`/`lp64`, since an F-ABI
+    kernel is wrong on a device without `f` registers. It compiles shaders for the device's register count, which is
+    part of its shader-cache key, and refuses a device without the FPU as it refuses one without A.
+  - `d43e187` (`e05f9e7` cherry-picked): the RTU's eight ray floats are bound to `a0`-`a7` (the RTU's ray window
+    under Zfinx) instead of `f0`-`f7`. Without it the compiler cannot allocate those operands on a Zfinx target, and
+    every ray-tracing shader falls back to llvmpipe or fails.
+  Nothing else changes from v3.0.13.
+
+  The front-end kernels `vortexpipe` embeds come from Vortex `build/toolchain-bump-dw` (`4d9912a85`).
+  `ci/mesa_install.sh`'s options (`x11,wayland`, relative ICD `library_path`).
+- **chipstar** (`ubuntu/focal`, `rhel/9`): `vortexgpgpu/chipStar` `vortex_3.x` @ `1673eaad2fcb`, the source of v3.0.9 to v3.0.13, unchanged and
+  only rebuilt against this LLVM: its four `lib/llvm` pass plugins load into this LLVM's `opt`. As `ci/chipstar_install.sh`:
+  `CHIP_TARGET_POINTER_WIDTHS="32;64"`, `CHIP_NATIVE_FAST_INTRINSICS=ON`, no tests, samples or docs.
+- How it was built: each OS in its own container, from clones of exactly these commits.
+  - `ubuntu/focal` was built in `ubuntu:22.04` with GCC 11.4.0, binutils 2.38 and glibc 2.35.
+  - `rhel/9` was built in `rockylinux:9` with GCC 11.5.0 and glibc 2.34.
+  - The libraries were built once, by the `ubuntu/focal` clang.
+  - LLVM has v3.0.13's configuration on each slot. Both slots use `clang;lld`, `RISCV;X86`, shared libraries and no
+    assertions. `ubuntu/focal` has no zlib, zstd or libedit; `rhel/9` has zlib and libedit.
+  - pocl, chipStar and Mesa were built against the Vortex SDK of `build/toolchain-bump-dw`.
+  - Each OS was packed by `ci/toolchain_prebuilt.sh --llvm --pocl --chipstar --mesa` (plus `--libc32 --libc64
+    --libcrt32 --libcrt64`).
+  - The distributions' OpenCL loaders (ocl-icd 2.2.14 on `ubuntu/focal`, 2.2.13 on `rhel/9`) are older than pocl's
+    OpenCL 3.0 check, so pocl is configured with `ENABLE_ICD=ON` explicitly, without tests or examples, as pocl allows
+    for such loaders. The runners load it through the same loaders.
+- Checks:
+  - Every bundle lists and extracts. On each slot, the file lists and every ELF's `NEEDED` list match v3.0.13:
+    - `llvm-vortex`: 3961 entries;
+    - `pocl`: 36 entries (`ubuntu/focal`) and 59 (`rhel/9`);
+    - `chipstar`: 157 entries;
+    - `mesa-vortex`: 148 entries;
+    - `libc32`/`libc64`: 245 entries each;
+    - `libcrt32`/`libcrt64`: 6 entries each.
+  - The GLIBC/GLIBCXX ceilings are v3.0.13's:
+    - `GLIBC_2.35` only in `libLLVMExegesis` on both slots;
+    - otherwise at most `GLIBC_2.34`;
+    - `GLIBCXX_3.4.30` (`ubuntu/focal` `llvm-vortex`), and `GLIBCXX_3.4.29` everywhere else.
+  - Clean `ubuntu:22.04` with Vortex's `ci/install_dependencies.sh --vulkan`: Vortex's own `ci/toolchain_install.sh`
+    installs the eight new bundles from these files into an empty `TOOLDIR`. With v3.0.13's RISC-V GNU toolchains and
+    Vulkan loader, a copy of Vortex `build/toolchain-bump-dw` (`4d9912a85`) then passes on SimX:
+    - at XLEN 32, at 64, then 256, then 64 registers with no clean in between, 12/12 runs: `sgemm`, OpenCL `sgemm`,
+      HIP `sgemm` and Vulkan `compute`;
+    - at XLEN 64, `sgemm` at 64 and at 256 registers.
+  - `rockylinux:9`: the `rhel/9` bundles, installed the same way, pass the same runs without Vulkan (that image has no
+    `glslc`), 11/11. Instruction and cycle counts are identical to `ubuntu/focal`.
+  - On the build host (Ubuntu 24.04), from the installed tree:
+    - The switch proof passes 12/12 at XLEN 32 (`ci/blackbox.sh` on SimX at 64, then 256, then 64 registers, no clean
+      in between): `sgemm`, OpenCL `sgemm`, HIP `sgemm` and Vulkan `compute`. Every step rebuilt what the count
+      changes. The regression kernel's image records "built for" 64/256/64. pocl's and chipStar's JIT compile line
+      carries `-riscv-vortex-max-regs` 64/256/64. `vortexpipe`'s shader images record 64/256/64.
+  - Vortex's suites (regression, OpenCL, HIP, Vulkan) are validated with this toolchain on the Vortex change that
+    moves to `TOOLCHAIN_REV=v3.0.14`.
+
 ### v3.0.13 (2026-12-20)
 
 v3.0.12 with new CIRCT and Foldsim bundles: the Foldsim bundle carries fsim, the CPU RTL simulation engine of Vortex
