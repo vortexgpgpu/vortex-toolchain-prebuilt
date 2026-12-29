@@ -15,6 +15,67 @@ Or use the Vortex repo's installer (recommended):
 
 ## Releases
 
+### v3.0.15 (2026-12-29)
+
+v3.0.14 with a newer `llvm-vortex`. The changed bundles are `llvm-vortex`, `pocl`, `chipstar` and `mesa-vortex` on
+`ubuntu/focal` and `rhel/9` (pocl, Mesa and chipStar are rebuilt from v3.0.14's sources against the new LLVM), and the
+OS-independent `libc32`, `libc64`, `libcrt32` and `libcrt64` (rebuilt by the new clang). Every other bundle is
+byte-identical to v3.0.14 (`65446d9`). llvm-vortex stays in three 50 MB parts (`llvm-vortex.tar.bz2.parta{a,b,c}`).
+
+- **llvm-vortex** (`ubuntu/focal`, `rhel/9`): `vortexgpgpu/llvm` `vortex_3.x` @ `a3fd5603232f`, the merge of
+  vortexgpgpu/llvm#14, on v3.0.14's `87897fed96fb`. `clang --version` prints `a3fd5603232f58720bdb0635dbcdb2dbd8827717`.
+  - Debug information no longer changes the generated code: a region with debug instructions now gets the same
+    keep-the-original-order check as without `-g` (`11b4a994791d`).
+  - MachineSink updates a block's cached register pressure as it sinks instructions into it, so a chain of
+    loop-carried FMAs is no longer moved into the loop latch past the pressure limit and then spilled
+    (`ee0c68aa47d3`).
+  - SlotIndexes can checkpoint and restore a range of instructions, so a region put back in its original order no
+    longer changes the register allocation of the rest of the function; no code change by itself (`fc345d3ea19c`).
+  - The scheduler keeps a region's original order when its schedule raises integer pressure while TCU register
+    groups (octets, quads) are live, which removes spills from the 64-register `sgemm_tcu` K loop (`a14d5d3c4158`).
+  - The scheduling model gives latencies in issue slots of a warp (about 5.5 cycles each) instead of cycles, so
+    loaded values are no longer kept live for nothing and dependent ALU operations are no longer treated as free
+    (`a5ffcb6fff3a`).
+  - Early tail duplication keeps empty loop preheaders on structured-CFG targets, so MachineLICM can hoist again
+    (e.g. the FP constants of the `mixfu` loop; changed kernels up to -14 % cycles) (`a5d17a52b0a5`).
+  - The fetch-parity 8-byte alignment is planned only in functions that have window writes; window-free functions
+    keep their plain layout (`c383d7f30cf3`).
+  - The register-window reorder keeps a region's order when its own result would issue later (wsync at XLEN 64
+    back to its master cycle count) (`dad2149a882b`).
+  - While an instruction waits on a latency, the scheduler picks the candidate with the longest remaining path
+    first (regression `sgemm` K loop 41 -> 38 issue slots per warp) (`5a584b39eb02`).
+  - Loads go first when the latency model cannot tell two orders apart, and ready loads go before ready readers
+    of other loads, so cache misses overlap (`rp_fft` x32 -9.4 %); `-riscv-vortex-sched-load-first=0` restores the
+    previous order (`1c095775103c`).
+  - After register allocation, dead definitions move off the register the next write takes, so they no longer
+    hold it on the scoreboard (`hip-histogram` x64 -1.0 %) (`15a3dfc03d49`).
+  - On RV64 the zero extension of the tensor-core (UMMA) scalar operands is dropped in the DAG combine, as these
+    instructions read only the low 32 bits (`sgemm_tcu_umma` x64 -5.0 % at 64 registers) (`ce341ccb43e4`).
+  - InstCombine narrows the demanded bits of the same UMMA operands, so masks hidden by constant hoisting leave
+    the loop too (`sgemm_tcu_umma` x64 another -3.1 %) (`35e3303ddc17`).
+
+  `llvm-spirv` is SPIRV-LLVM-Translator `df411ebb6635` (headers `b8a3296`), rebuilt against this LLVM.
+- **libc32, libc64, libcrt32, libcrt64** (OS-independent): v3.0.14's musl v1.2.5 and compiler-rt, rebuilt by this
+  clang with the same targets and ABIs (`rv32ima_zfinx`/`ilp32`, `rv64ima_zdinx`/`lp64`).
+- **pocl** (`ubuntu/focal`, `rhel/9`): v3.0.14's source, `vortexgpgpu/pocl` `vortex-v3013-zfinx-max-regs` @
+  `5e1edf49d` (v3.0.13's `7ce9eaadd59f` plus the Zfinx ABI and register-count commit), rebuilt against this LLVM.
+- **mesa-vortex** (`ubuntu/focal`, `rhel/9`): v3.0.14's source, `vortexgpgpu/mesa` `vortexpipe-v3013-zfinx-only` @
+  `d43e187` (v3.0.13's `530f10e87d96` plus the Zfinx ABI/register-count and RTU `a0`-`a7` commits), rebuilt against
+  this LLVM; its embedded graphics front end is compiled by this clang.
+- **chipstar** (`ubuntu/focal`, `rhel/9`): `vortexgpgpu/chipStar` `vortex_3.x` @ `1673eaad2fcb`, unchanged, rebuilt
+  against this LLVM.
+- How it was built: as v3.0.14 (`ubuntu:22.04`, GCC 11.4.0, glibc 2.35; `rockylinux:9`, GCC 11.5.0, glibc 2.34),
+  same configurations, packed by `ci/toolchain_prebuilt.sh`.
+- Checks:
+  - Every bundle lists and extracts; file lists, `NEEDED` lists and GLIBC/GLIBCXX ceilings match v3.0.14.
+  - Clean `ubuntu:22.04` with Vortex's `ci/install_dependencies.sh --vulkan`: `ci/toolchain_install.sh` installs the
+    eight new bundles into an empty `TOOLDIR`, and Vortex passes on SimX at XLEN 32 at 64, then 256, then 64
+    registers with no clean in between (`sgemm`, OpenCL `sgemm`, HIP `sgemm`, Vulkan `compute`), and `sgemm` at
+    XLEN 64 at 64 and 256 registers. `rockylinux:9` passes the same runs without Vulkan.
+  - The switch proof passes at XLEN 32 on the build host.
+  - Vortex's suites (regression, OpenCL, HIP, Vulkan) are validated with this toolchain on the Vortex change that
+    moves to `TOOLCHAIN_REV=v3.0.15`.
+
 ### v3.0.14 (2026-12-27)
 
 v3.0.13 with the Vortex register windows: kernels are compiled for the device's register count (64, 128 or 256
