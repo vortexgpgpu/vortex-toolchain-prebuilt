@@ -15,6 +15,65 @@ Or use the Vortex repo's installer (recommended):
 
 ## Releases
 
+### v3.0.17 (2026-12-31)
+
+v3.0.16 with a newer `llvm-vortex`. The changed bundles are `llvm-vortex`, `pocl`, `chipstar` and `mesa-vortex` on
+`ubuntu/focal` and `rhel/9` (pocl, Mesa and chipStar are rebuilt from v3.0.16's sources against the new LLVM), and the
+OS-independent `libc32`, `libc64`, `libcrt32` and `libcrt64` (rebuilt by the new clang). Every other bundle is
+byte-identical to v3.0.16 (`534c7f1`). llvm-vortex stays in three 50 MB parts (`llvm-vortex.tar.bz2.parta{a,b,c}`).
+
+- **llvm-vortex** (`ubuntu/focal`, `rhel/9`): `vortexgpgpu/llvm` `vortex_3.x` @ `25ebd4d80ee7`, the merge of
+  vortexgpgpu/llvm#22. Since v3.0.16's `f259d07b8e09` it carries #18, #19, #20, #21 and #22.
+  `clang --version` prints `25ebd4d80ee74892326ae4ee0965bf9fa4b4823c`.
+  - MachineLateInstrsCleanup treats a read of a register the target defines as constant (x0) like an immediate, so
+    a repeated copy of zero or a small `li` is removed: the 32 accumulators of a `sgemm_tcu_wg` dxa tile are zeroed
+    once instead of twice (`wgmma-dxa-mcast` x64 -5.9 % instructions, -2.4 % cycles) (#18, `8d2ae550cb2d`).
+  - UnifyLoopExits rebuilds the dominator tree once per function instead of updating it after each loop, and
+    verifies once per function: llc on a function of 4,000 loops goes from minutes to under a second, with
+    byte-identical output (#18, `5c2b360c16ac`).
+  - Register-group widening follows PHIs: a tensor-core A fragment carried around a loop is widened together with
+    its PHI, so the loop no longer copies it (8 moves per iteration) (#18, `c6001d83c39c`).
+  - TP-relative accesses stay unrelaxed in outlined functions and in functions that call or tail-call one, so the
+    linker cannot delete half of an access the machine outliner split (#18, `0fe3322197c2`).
+  - Packed tensor-core fragments at XLEN 64 (vortexgpgpu/vortex#1098): `vx_wmma`/`vx_wgmma` forms, builtins and
+    register classes on 64-bit lanes (two fragment words per register) and `vx_ldm`/`vx_stm` of packed fragments,
+    with assembler and disassembler support; RV32 rejects them with a message. Code that does not use them compiles
+    as before (#19, `2fc652b4e461`).
+  - `vx_wmma` below 64 registers per thread (`-riscv-vortex-max-regs=32`) stops with "vx_wmma needs at least 64
+    registers per thread", like WGMMA and TMEM, instead of failing in the register allocator (#20, `944aeadd4db0`).
+  - With C, the window registers x32-x255 cost as much per use as x16-x31, so the allocator fills x16-x31 and then
+    the windows from x32 up instead of taking the top register: kernels built for 128 or 256 registers name what
+    they use (fullgpu64 at 256 registers: `amo` 256 -> 64, 8 -> 32 resident warps). Without C nothing changes
+    (#21, `e149cc00341e`).
+  - A lane of a bitcast between register groups of the same lane count, one of them an illegal type, is extracted
+    from the source and bitcast alone: on RV64 Zdinx the i32 lanes of a `vx_tmem_ld` no longer go through the stack
+    (8 `sw` + 8 `lw` and a realigned frame per load), and a lane of a loaded vector is still loaded alone
+    (#22, `99e0b3832226`).
+
+  `llvm-spirv` is SPIRV-LLVM-Translator `df411ebb6635` (headers `b8a3296`), rebuilt against this LLVM.
+- **libc32, libc64, libcrt32, libcrt64** (OS-independent): v3.0.16's musl v1.2.5 and compiler-rt, rebuilt by this
+  clang with the same targets and ABIs (`rv32ima_zfinx`/`ilp32`, `rv64ima_zdinx`/`lp64`).
+- **pocl** (`ubuntu/focal`, `rhel/9`): v3.0.16's source, `vortexgpgpu/pocl` `vortex-v3013-zfinx-max-regs` @
+  `5e1edf49d`, rebuilt against this LLVM. It carries pocl's CL headers on both OSes, as v3.0.16 does.
+- **mesa-vortex** (`ubuntu/focal`, `rhel/9`): v3.0.16's source, `vortexgpgpu/mesa` `vortex_3.1` @ `13d7880eba7`
+  (mesa#13 + mesa#15), rebuilt against this LLVM and Vortex master `9f2ee6031` (its `vx_start.S` is in Mesa's embedded
+  graphics front end, compiled by this clang).
+- **chipstar** (`ubuntu/focal`, `rhel/9`): `vortexgpgpu/chipStar` `vortex_3.x` @ `1673eaad2fcb`, unchanged, rebuilt
+  against this LLVM.
+- How it was built: as v3.0.16 (`ubuntu:22.04`, GCC 11.4.0, glibc 2.35; `rockylinux:9`, GCC 11.5.0, glibc 2.34),
+  same configurations, packed by `ci/toolchain_prebuilt.sh`.
+- Checks:
+  - Every bundle tests intact; file lists, `NEEDED` lists and GLIBC/GLIBCXX ceilings match v3.0.16.
+  - Clean `ubuntu:22.04` with Vortex's `ci/install_dependencies.sh --vulkan`: `ci/toolchain_install.sh` installs the
+    eight new bundles into an empty `TOOLDIR`, and Vortex master `9f2ee6031` (with vortexgpgpu/vortex#1095 merged)
+    passes on SimX: at XLEN 32 at 64, then 256, then 64 registers with no clean in between (`sgemm`, OpenCL `sgemm`,
+    HIP `sgemm`, Vulkan `compute`); `vecadd` and `sgemm_tcu` at XLEN 32 and 64; `sgemm` at XLEN 64 at 64 and 256
+    registers; OpenCL `vecadd`. `rockylinux:9` passes the same runs without Vulkan. `clang --version` prints the
+    commit on both.
+  - The switch proof passes at XLEN 32 on the build host.
+  - This LLVM still writes version 1 of `.note.vortex`: master's own `vxbin.py` packs its kernels (a 256-register
+    XLEN 64 `sgemm_tcu`, and Mesa's embedded front end).
+
 ### v3.0.16 (2026-12-30)
 
 v3.0.15 with a new LLVM and the Vortex graphics driver work in `mesa-vortex`. Changed bundles:
