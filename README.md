@@ -15,6 +15,34 @@ Or use the Vortex repo's installer (recommended):
 
 ## Releases
 
+### v3.0.18 (2026-12-31)
+
+v3.0.17 with the Foldsim and Beacon bundles refreshed. Changed bundles, on `ubuntu/focal` and `rhel/9`: `foldsim` and `beacon`.
+Every other bundle is byte-identical to v3.0.17 (`bc29636`).
+
+- **Foldsim**: `orcaslab/foldsim` `main` @ `7af95e95b`, built with its Beacon submodule at `34a5c2b`, not at the commit it pins (`63b0c55`). `34a5c2b` is `63b0c55` plus `beacon-interface-check`. `share/foldsim/REVISIONS` records this: `foldsim 7af95e95b (beacon submodule 34a5c2b, pin 63b0c55)`. `foldsim-opt --version` prints `CIRCT 2e9d2577b` and `foldsim 7af95e95b`.
+  - New since v3.0.13's `d924708d0`: fsim's CPU backend builds the wide classes (XLEN 64, 32 lanes) in minutes.
+    - A `comb.replicate` wider than 64 bits is one negation.
+    - `foldsim-merge-bit-slices` merges per-bit logic back into words before arcilator.
+    - The batched backend's lockstep test walks port-word tables.
+    - A class holding an integer wider than 4096 bits is optimized without SLP vectorization.
+  - 205 files: v3.0.16's 199, plus `bin/beacon_devices.py`, `bin/calibrations/{devices,kv260_learned,kv260_region,kv260_timing}.json` and `share/foldsim/REVISIONS`.
+- **Beacon**: `orcaslab/beacon` `main` @ `34a5c2b`, built on CIRCT `2e9d2577b` (v3.0.16's was `bf6d2b5ac` on CIRCT `90c5fd313`). `beacon-opt --version` prints `CIRCT 2e9d2577b` and `beacon 34a5c2b45`.
+  - New: `beacon-interface-check`, the structural check of Vortex's `xilinx_interface_check.tcl` on the CIRCT netlist. The request ports of the container modules' instances, and of their direct children, must be driven from a register, a memory read or a constant. Each failure is named by the module holding the combinational logic.
+  - The same 14 files as v3.0.16.
+- **CIRCT** is unchanged (`2e9d2577b`, since v3.0.13). It was built again for each OS only as Foldsim's and Beacon's build dependency.
+- How it was built:
+  - Without containers: GCC from an OS sysroot (`--sysroot`), with the OS's own binutils and libraries. `ubuntu/focal` uses an Ubuntu 22.04 sysroot (GCC 11.4.0, glibc 2.35), as every focal bundle since v3.0.9. `rhel/9` uses an AlmaLinux 9 sysroot (GCC 11.5.0, glibc 2.34).
+  - CIRCT+MLIR+LLVM: release, `host` target, static libstdc++, slang frontend from source, no zlib/zstd/libxml2/terminfo, no Python bindings. CMake 3.31.
+  - Packed by `ci/toolchain_prebuilt.sh --foldsim --beacon`.
+- Checks, on each OS:
+  - Every archive tests intact (`bzip2 -t`).
+  - GLIBC maxima over every ELF: 2.35 (`ubuntu/focal`), 2.34 (`rhel/9`).
+  - `foldsim-opt` and `beacon-opt` run under the OS sysroot's own loader and libraries (`ld-linux-x86-64.so.2 --library-path`), a stand-in for a clean install, and print the revisions above. `foldsim`, `fsim` and `beacon` answer `--help`.
+  - Vortex master (`4bd0cfa0e`), XLEN 32, with v3.0.15's other bundles and these:
+    - rtlsim `sgemm` on `SIM_TOOL=fsim` gives instrs=333824 and cycles=515622, the same as Verilator on the same tree.
+    - The negative control `ctl_tex_desc_csr-late-latch` fails on fsim, as it must, by the RTL's assertion (`[1511] %Error: VX_tex_desc.sv:609: Assertion failed ... a resolved head changed or left before it fired`).
+
 ### v3.0.17 (2026-12-31)
 
 v3.0.16 with a newer `llvm-vortex`. The changed bundles are `llvm-vortex`, `pocl`, `chipstar` and `mesa-vortex` on
