@@ -15,6 +15,56 @@ Or use the Vortex repo's installer (recommended):
 
 ## Releases
 
+### v3.0.16 (2026-12-30)
+
+v3.0.15 with a new LLVM and the Vortex graphics driver work in `mesa-vortex`. Changed bundles:
+- On `ubuntu/focal` and `rhel/9`: `llvm-vortex` and `mesa-vortex`.
+- Rebuilt against the new LLVM from v3.0.15's sources: pocl, chipStar, libc32/64 and libcrt32/64.
+
+Every other bundle is byte-identical to v3.0.15 (`a640190`).
+
+- **llvm-vortex**: `vortexgpgpu/llvm` `vortex_3.x` @ `f259d07b8e09`. That is v3.0.15's `a3fd5603232f` plus two merged pull requests:
+  - **llvm#15** (`54520bb72a3e`): the Vortex schedule spaces AMOs three issue slots apart. `WriteAtomicW`/`WriteAtomicD` take an unbuffered AMO resource for 3 slots and the LSU for 1, so independent work fills the gap between two AMOs.
+    - v3.0.15 issued a run's AMOs back to back. Vulkan `atomic_shared` ran 4.1 % (XLEN 32) and 5.0 % (XLEN 64) slower than with the v3.0.13 compiler.
+    - Kernels with fewer than two AMOs in a region compile to the same code.
+  - **llvm#17** (`f259d07b8e09`): a loop exit's `vx_pred[_n]`s and its branch stay together through register allocation.
+    - In v3.0.15, PHI elimination and the register allocator could place an exit's phi copies, spills and reloads between the `vx_pred` and the exit branch. Every thread of the loop then ran them, including threads that had already left by another exit. A divergent loop with two exits meeting in one phi got wrong values. This was found in the RTU BVH builder's leaf insertion sort, which dropped triangles.
+    - The `vx_pred`s and the branch are now one pseudo-terminator from SSA until the pre-emit passes.
+    - Vortex `tests/regression/diverge_loop` showed 175 (XLEN 32) and 472 (XLEN 64) errors with v3.0.15. It passes with this LLVM on SimX and rtlsim.
+  - The llvm-spirv pin is unchanged (`df411ebb6635`, headers `b8a3296`).
+  - `clang --version` names the commit: `(https://github.com/vortexgpgpu/llvm.git f259d07b8e0989fabcc5a9fab1c92b5e48a10dc5)`.
+- **pocl** (`5e1edf49d`), **chipStar** (`1673eaad2fcb`), **libc** (musl v1.2.5) and **libcrt** (compiler-rt of this LLVM): the same sources as v3.0.15, rebuilt against this LLVM.
+  - pocl carries the riscv32 and riscv64 kernel libraries and is ICD-only (`libpocl.so` + `etc/OpenCL/vendors/pocl.icd`) on both OSes, as in v3.0.15.
+  - chipStar's SPIR-V tools are `CHIP-SPV/SPIRV-Tools` `main` frozen at `2d579aea0665` (2025-06-20). chipStar fetches that branch at build time; its `utils/git-sync-deps` pins the rest.
+- **mesa-vortex** (`ubuntu/focal`, `rhel/9`): `vortexgpgpu/mesa` `vortex_3.1` @ `13d7880eba7` = mesa#13 + mesa#15, built against this LLVM.
+  - **mesa#13**: the driver work of vortexgpgpu/mesa#3-#12, merged with v3.0.15's Zfinx vortexpipe (`vortexpipe-v3013-zfinx-only` @ `d43e187`):
+    - Descriptor-mode TEX at XLEN 64, uniform-handle samples, gather and texelFetch on the TEX unit, and Zfhmin kernels (Zhinxmin under Zfinx) (mesa#3).
+    - `vx_tex` as the `llvm.riscv.vx.tex` intrinsic, so the scheduler fills the TEX latency (mesa#4).
+    - Wide formats with an 8-bit border colour stay on the unit, and min/max filtering for the 8-bit colour formats (mesa#5).
+    - RGB10A2 / RGBA16 unorm on the unit when the device reports `VX_TEX_FEATURE_FMT_UNORM` through `VX_CAPS_TEX_FEATURES` (0x1B). Otherwise they use the software sampler, as on every device before.
+    - 3D textureLod on the unit by default, and leaner 3D and cube arms (mesa#6, #9).
+    - textureGrad with its own anisotropic footprint (mesa#7).
+    - Descriptor-mode depth compare on the unit (`VX_ISA_EXT_TEX_DESC_CMP`) (mesa#8).
+    - Ray-query code emitted in query order (mesa#10-#12).
+    - The device check refuses an RV64 device without Zdinx.
+    - Descriptor-mode texelFetch sends an NPOT view, and any warp with a lane outside the view, to the software fetch. Robust access then reads zero, and NPOT texel centres are exact. A power-of-two fetch inside the view stays on the unit.
+  - **mesa#15**: launch bounds.
+    - A compute, ray-tracing, task or mesh workgroup's kernel compiles for the largest register count in {32, 64, 128, 256} at which all its warps fit the device's register file.
+    - On a device whose file holds every warp at its full count, nothing changes. Before, a large workgroup on a smaller register file was refused (`VX_ERR_OUT_OF_RESOURCES`).
+- How it was built:
+  - Images: `ubuntu:22.04` (GCC 11.4.0, glibc 2.35) and `rockylinux:9` (GCC 11.5.0, glibc 2.34), as v3.0.15. The network is off; the git and meson sources are fetched beforehand.
+  - LLVM: clang and lld, `RISCV;X86` targets, shared libraries, release.
+  - Mesa: `ci/mesa_install.sh`'s options (`llvmpipe,vortexpipe`, `swrast`, `x11,wayland`, release, no RTTI) with a relative ICD `library_path`. Built against Vortex master `80ab2d491` (build32 and build64).
+  - Every bundle is packed by `ci/toolchain_prebuilt.sh`.
+- Checks:
+  - Every bundle tests intact (`bzip2 -t`). The `llvm-vortex` parts concatenate to an archive with the install's 3961 entries.
+  - Each component's installed file list matches v3.0.15's on both OSes: `llvm-vortex` 3961, pocl 59, chipStar 157, mesa-vortex 148, libc32/64 245 each, libcrt32/64 6 each. The `mesa-vortex` and focal `llvm-vortex` archive listings match v3.0.15's archives.
+  - The shared libraries of pocl, chipStar and mesa-vortex need the same system libraries (`NEEDED`) as v3.0.15's on both OSes. On `ubuntu/focal`, mesa-vortex's `libvulkan_lvp.so` and `libgallium` need `libunwind.so.8` (package `libunwind8`), as before.
+  - Smoke, on each OS in its image:
+    - `ci/toolchain_install.sh` installs these bundles into an empty `TOOLDIR`, with v3.0.15's riscv toolchains and vulkan-loader.
+    - Vortex master is then built against it at XLEN 32 and 64.
+    - On SimX, at each XLEN: regression `vecadd` and `basic`, OpenCL `vecadd`, HIP `vecadd`, and Vulkan `compute`, `draw3d` and `textured`. All 14 runs (7 per XLEN) pass on both OSes. The `textured` app checks 21 advertised formats and samples 15.
+
 ### v3.0.15 (2026-12-29)
 
 v3.0.14 with a newer `llvm-vortex`. The changed bundles are `llvm-vortex`, `pocl`, `chipstar` and `mesa-vortex` on
