@@ -15,6 +15,45 @@ Or use the Vortex repo's installer (recommended):
 
 ## Releases
 
+### v3.0.19 (2027-01-01)
+
+v3.0.18 with Yosys 0.72 and a Foldsim discovery fix. Changed bundles, on `ubuntu/focal` and `rhel/9`: `yosys` and `foldsim`.
+Every other bundle is byte-identical to v3.0.18 (`547e2fd`).
+
+- **Yosys**: `YosysHQ/yosys` `v0.72` @ `fef57373c` (v3.0.18's was 0.69, `9f75ca1f9`). It carries the yosys-slang frontend at `2cfcfbe` (slang `v12.1`). `yosys -V` prints `Yosys 0.72 (git sha1 fef57373c, ...)`.
+  - It includes `abacb703` (YosysHQ/yosys#6459), the fix for multithreaded `opt_clean` racing after `opt_hier` (YosysHQ/yosys#6418). Vortex's unique-module flow therefore runs multithreaded again, without `YOSYS_MAX_THREADS=1`.
+  - Two changes need flow updates, which land in Vortex together with this pin:
+    - `write_rtlil` writes interned names (`module $pub@N`) unless `-readable` is passed.
+    - `read_verilog` stops a generate loop whose variable passes `-unroll-limit` (4000 by default).
+  - Built without Tcl, readline or editline. v3.0.18's was built without readline and editline but with Tcl. The bundle no longer needs `libtcl8.6`; it needs `libffi.so.8`, `libz`, `libstdc++` and `libgcc_s`.
+  - Static `libyosys`, with the bundled fmt, toml++ and boost regex.
+  - The same `bin/` as v3.0.18: `yosys`, `yosys-abc`, `yosys-config`, `yosys-filterlib`, `yosys-smtbmc` and `yosys-witness`. `sn`, yosys-slang's standalone netlist tool, is left out because no flow runs it.
+  - `share/yosys` changes in three places: it gains `fabulous/cells_bb.v`; in the plugin headers, `kernel/hashcons{,_impl}.h` replaces `kernel/binding.h`.
+- **Foldsim**: `orcaslab/foldsim` @ `521b622`, which is v3.0.18's `7af95e95b` plus one commit. Its Beacon submodule is at `34a5c2b`, as in v3.0.18. `share/foldsim/REVISIONS` reads `foldsim 521b622 (beacon submodule 34a5c2b, pin 63b0c55)`. `foldsim-opt --version` prints `CIRCT 2e9d2577b` and `foldsim 521b622…`.
+  - Discovery keeps every class under one parent class, as nest mode requires. A module whose instances sit in instances of different classes is no longer a class, and `discovery.json` gives the reason. Before the fix, compose rejected the design: "nest: the instances of ... have parents of different classes". Vortex's folded 2-socket `fullgpu64` image hit this with `VX_fp_rcp`: six instances in the sockets' ray-tracing cores and one in the geometry setup.
+  - The same files as v3.0.18.
+- **Beacon** and **CIRCT** are unchanged (Beacon `34a5c2b`, CIRCT `2e9d2577b`). CIRCT was Foldsim's build dependency: v3.0.18's per-OS builds.
+- How it was built: as v3.0.18, GCC from an OS sysroot.
+  - `ubuntu/focal`: Ubuntu 22.04 sysroot, GCC 11.4.0, glibc 2.35.
+  - `rhel/9`: AlmaLinux 9 sysroot, GCC 11.5.0, glibc 2.34.
+  - Yosys: CMake 3.31, Ninja, release.
+  - Packed by `ci/toolchain_prebuilt.sh --foldsim --yosys`.
+- Checks, on each OS:
+  - Every archive tests intact (`bzip2 -t`).
+  - GLIBC maxima over every ELF: 2.35 (`ubuntu/focal`) and 2.34 (`rhel/9`).
+  - `yosys`, `foldsim-opt` and `beacon-opt` run under the OS sysroot's own loader and libraries (`ld-linux-x86-64.so.2 --library-path`) and print the revisions above.
+  - Yosys, under the loader: `read_slang` and `synth` of a small design, with ABC run through the loader too.
+  - `foldsim` and `fsim` answer `--help`.
+  - Foldsim discover and compose, on a small design with a module in two class instances and in the top: this bundle composes it (`Socket x2, Top_model x1`). As negative controls, v3.0.18's fails in compose, and a copy of this bundle without `foldsim-opt` fails too.
+  - Foldsim `check-foldsim` on `521b622` (a host build of the same source, lit 23.1.8, Verilator 5.050): 424 passed, 70 unsupported, 0 failed. 69 of the unsupported tests need the `profile` or `hbm-lanes` build options, which are off by default.
+  - Vortex master (`c80fba174`), XLEN 32, with v3.0.18's other bundles and these:
+    - rtlsim `sgemm` on `SIM_TOOL=fsim` gives instrs=330752 and cycles=511097, the same as Verilator on the same tree.
+    - The negative control `ctl_tex_desc_csr-late-latch` fails on fsim, as it must, by the RTL's assertion (`[1515] %Error: VX_tex_desc.sv:609: Assertion failed ... a resolved head changed or left before it fired`).
+  - Yosys 0.72 on Vortex's ASIC gate, against 0.69 on the same RTL:
+    - Fmax moved -1.4 % to +1.5 % and area -1.7 % to +0.6 % over core_simt, fpu_block, tcu_fedp, tex, cache, tfu and raster.
+    - fpu_block's unique-module synthesis ran multithreaded five times, with byte-identical netlists and no crash.
+    - The `opt_clean` repro that crashed 0.69 in one run of six ran 12 of 12 clean.
+
 ### v3.0.18 (2026-12-31)
 
 v3.0.17 with the Foldsim and Beacon bundles refreshed. Changed bundles, on `ubuntu/focal` and `rhel/9`: `foldsim` and `beacon`.
